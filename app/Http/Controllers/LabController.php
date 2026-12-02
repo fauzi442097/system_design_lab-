@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Illuminate\View\View;
 use Throwable;
 
@@ -62,6 +63,7 @@ class LabController extends Controller
     public function services(): JsonResponse
     {
         $postgresStatus = 'ok';
+        $redisStatus = 'ok';
 
         try {
             DB::connection()->getPdo();
@@ -70,12 +72,20 @@ class LabController extends Controller
             $postgresStatus = 'error';
         }
 
-        $overallOk = $postgresStatus === 'ok';
+        try {
+            $connectionName = config('session.connection') ?: 'default';
+            Redis::connection($connectionName)->ping();
+        } catch (Throwable) {
+            $redisStatus = 'error';
+        }
+
+        $overallOk = $postgresStatus === 'ok' && $redisStatus === 'ok';
 
         return response()->json([
             'server' => config('app.server_id'),
             'services' => [
                 'postgres' => $postgresStatus,
+                'redis' => $redisStatus,
             ],
         ], $overallOk ? 200 : 503);
     }

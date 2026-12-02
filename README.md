@@ -153,29 +153,75 @@ Each container maintains its own isolated filesystem; session files created in `
 
 ## 12. Architecture Changes in Phase 2
 
-*(Pending Phase 1 approval)*
+In Phase 2, **Redis (`redis:7-alpine`)** is added as shared session storage:
+- `SESSION_DRIVER=redis`
+- `SESSION_CONNECTION=session` (Redis DB `2` in `config/database.php`)
+- `redis` runs with AOF persistence (`--appendonly yes`) and volume `redis_data`, accessible only on the internal Docker network `lab_network`.
 
-In Phase 2, a `redis` service is added to `docker-compose.yml` and `SESSION_DRIVER` is switched from `file` to `redis` so `app-a` and `app-b` share session state.
+```text
+                  Browser
+                     |
+                     v
+              Nginx Load Balancer (:80)
+                     |
+              Round Robin Routing
+                     |
+             +-------+-------+
+             |               |
+             v               v
+          App A            App B
+        (Laravel)        (Laravel)
+             |               |
+             +-------+-------+
+                     |
+                     v
+                   Redis (Shared Session)
+                     |
+                     v
+                 PostgreSQL
+```
 
 ---
 
 ## 13. Testing Redis Shared Session (Phase 2)
 
-*(Pending Phase 1 approval)*
-
-After switching to Redis, logging in via App A will be recognized by both `/debug/app-a` and `/debug/app-b` using the same browser cookie.
+1. Login via `http://localhost/login` (`admin@example.com` / `password123`).
+2. Test both servers with the **same browser/cookie**:
+   - `http://localhost/debug/app-a` -> `"authenticated": true`
+   - `http://localhost/debug/app-b` -> `"authenticated": true`
+3. Refresh `http://localhost/` repeatedly: both `app-a` and `app-b` render the Authenticated Dashboard without logging you out.
+4. Inspect Redis keys:
+   ```bash
+   docker compose exec redis redis-cli -n 2 KEYS "*"
+   ```
 
 ---
 
-## 14. Failure Simulation (Phase 2)
+## 14. Failure Simulation & Horizontal Scaling (Phase 2)
 
-*(Pending Phase 1 approval)*
-
-Experiments cover:
-- `docker compose stop redis` (session dependency failure)
-- `docker compose stop app-a` (Nginx failover to `app-b`)
-- `docker compose stop postgres` (database dependency failure)
-- Horizontal scaling by adding `app-c`
+- **Scenario A — Redis Down & Recovery**:
+  ```bash
+  docker compose stop redis
+  # Session-dependent requests fail (no silent fallback to local file)
+  docker compose start redis
+  # Session remains intact thanks to AOF persistence (--appendonly yes)
+  ```
+- **Scenario B — App A Down**:
+  ```bash
+  docker compose stop app-a
+  # Nginx fails over to app-b; user remains authenticated
+  docker compose start app-a
+  ```
+- **Scenario C — PostgreSQL Down**:
+  ```bash
+  docker compose stop postgres
+  # /health still returns 200 ok; /services returns 503; DB-dependent routes fail
+  docker compose start postgres
+  ```
+- **Scenario D — Horizontal Scaling (Adding App C)**:
+  1. In `docker-compose.yml`, duplicate `app-b` as `app-c` and change `APP_SERVER_ID: app-c` (keep identical `APP_KEY`, `DB_*`, `REDIS_*`, and `SESSION_*`).
+  2. In `docker/nginx/default.conf`, add `server app-c:8000 max_fails=2 fail_timeout=10s;` inside `upstream laravel_app`.
+  3. Run `docker compose up -d app-c` and `docker compose exec nginx nginx -s reload`.
 
 ---
 
@@ -186,6 +232,7 @@ docker compose logs -f app-a
 docker compose logs -f app-b
 docker compose logs -f nginx
 docker compose logs -f postgres
+docker compose logs -f redis
 ```
 
 ---

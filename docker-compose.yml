@@ -29,14 +29,21 @@ services:
       DB_DATABASE: ${DB_DATABASE:-system_design_lab}
       DB_USERNAME: ${DB_USERNAME:-system_design_user}
       DB_PASSWORD: ${DB_PASSWORD:-change_this_password}
-      SESSION_DRIVER: file
+      SESSION_DRIVER: redis
+      SESSION_CONNECTION: session
       SESSION_LIFETIME: 120
       SESSION_COOKIE: laravel_session
       SESSION_DOMAIN: "null"
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: "null"
       CACHE_STORE: file
       QUEUE_CONNECTION: sync
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - lab_network
@@ -59,14 +66,21 @@ services:
       DB_DATABASE: ${DB_DATABASE:-system_design_lab}
       DB_USERNAME: ${DB_USERNAME:-system_design_user}
       DB_PASSWORD: ${DB_PASSWORD:-change_this_password}
-      SESSION_DRIVER: file
+      SESSION_DRIVER: redis
+      SESSION_CONNECTION: session
       SESSION_LIFETIME: 120
       SESSION_COOKIE: laravel_session
       SESSION_DOMAIN: "null"
+      REDIS_CLIENT: phpredis
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: "null"
       CACHE_STORE: file
       QUEUE_CONNECTION: sync
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - lab_network
@@ -87,6 +101,19 @@ services:
     networks:
       - lab_network
 
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - lab_network
+
   adminer:
     image: adminer:latest
     ports:
@@ -99,8 +126,22 @@ services:
     networks:
       - lab_network
 
+  redisinsight:
+    image: redis/redisinsight:latest
+    ports:
+      - "127.0.0.1:5540:5540"
+    volumes:
+      - redisinsight_data:/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - lab_network
+
 volumes:
   postgres_data:
+  redis_data:
+  redisinsight_data:
 
 networks:
   lab_network:
