@@ -1,0 +1,8 @@
+.env
+.git
+.gitignore
+node_modules
+storage/framework/sessions/*
+!storage/framework/sessions/.gitignore
+storage/logs/*.log
+database/database.sqlite
